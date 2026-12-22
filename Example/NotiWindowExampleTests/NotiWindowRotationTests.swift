@@ -8,6 +8,9 @@ import UIKit
 /// These use the window the example app itself installs with `.notiWindow(_:)`, because
 /// what is under test is the order the modifier and UIKit act in when the scene turns.
 /// A host built by hand has no modifier observing the scene, so it cannot show it.
+///
+/// Every suite in this target measures the same scene, so none may run while these turn it.
+/// The scheme holds that, by running the target's tests one at a time (`parallelizable`).
 @Suite("NotiWindow rotation", .serialized)
 @MainActor
 struct NotiWindowRotationTests {
