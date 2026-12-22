@@ -66,16 +66,29 @@ struct NotiWindowRotationTests {
 
     /// Turns the scene and waits out the rotation, failing if it never happens: a scene
     /// that did not turn would leave every expectation true.
+    ///
+    /// The wait is long because a CI machine can take many seconds over its first
+    /// rotation; it ends as soon as the scene has turned.
     private func rotate(_ scene: UIWindowScene, to orientation: UIInterfaceOrientationMask) async throws {
         let wantsLandscape = orientation != .portrait
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
+        func hasTurned() -> Bool {
+            let bounds = scene.coordinateSpace.bounds
+            return (bounds.width > bounds.height) == wantsLandscape
+        }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation)) { error in
+            Issue.record(error, "UIKit refused the rotation")
+        }
 
-        for _ in 0 ..< 60 where (scene.coordinateSpace.bounds.width > scene.coordinateSpace.bounds.height) != wantsLandscape {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !hasTurned(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        let bounds = scene.coordinateSpace.bounds
-        try #require((bounds.width > bounds.height) == wantsLandscape)
-        try await Task.sleep(for: .milliseconds(800))
+        try #require(hasTurned())
+
+        let window = try installedWindow(in: scene)
+        _ = try await settled {
+            [window.safeAreaInsets, window.rootViewController?.view.safeAreaInsets]
+        }
     }
 
     /// Where a full-width toast comes to rest, clearing it again before returning.
@@ -83,7 +96,21 @@ struct NotiWindowRotationTests {
         let center = try #require(window.notiCenter)
         let token = center.present(.bottom, duration: .indefinite) { NotiToast("toast") }
         defer { center.dismiss(token) }
-        try await Task.sleep(for: .milliseconds(600))
-        return try #require(window.frameStore.liveFrames(for: [token]).first)
+        return try #require(try await settled { window.frameStore.liveFrames(for: [token]).first })
+    }
+
+    /// What `value` reads once it has stopped changing: a non-nil reading that holds for
+    /// half a second, or whatever it reads after 20 seconds.
+    private func settled<Value: Equatable>(_ value: () -> Value?) async throws -> Value? {
+        let deadline = ContinuousClock.now + .seconds(20)
+        var last = value()
+        var steadyReadings = 0
+        while steadyReadings < 10, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            let next = value()
+            steadyReadings = next != nil && next == last ? steadyReadings + 1 : 0
+            last = next
+        }
+        return last
     }
 }
