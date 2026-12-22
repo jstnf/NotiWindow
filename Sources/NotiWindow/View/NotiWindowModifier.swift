@@ -38,8 +38,8 @@ public extension View {
 ///
 /// The size is observed here, on the app's own content, because that is what reliably
 /// re-lays out when the scene resizes. The toast window is a second window in the same
-/// scene and UIKit does not resize it for us, so a change here is the signal to go and
-/// correct it — see `NotiWindowHost.syncFrameToScene`.
+/// scene and UIKit is not certain to resize it, so a change here is the signal to go and
+/// check it — see `NotiWindowHost.scheduleFrameSync`.
 private struct NotiWindowInstallerModifier: ViewModifier {
     let center: NotiCenter
 
@@ -117,7 +117,8 @@ private struct NotiWindowInstaller: UIViewRepresentable {
         return view
     }
 
-    /// Re-sizes the toast window to the scene, which is the only thing this does.
+    /// Has the toast window checked against the scene's size, which is the only thing this
+    /// does.
     ///
     /// `center` is deliberately *not* re-read: it is captured once, at `makeUIView`,
     /// into the `host` this installs. Re-rendering `.notiWindow(_:)` with a different
@@ -125,7 +126,7 @@ private struct NotiWindowInstaller: UIViewRepresentable {
     /// center passed to this modifier must stay the same instance for the lifetime of
     /// the view it is attached to.
     func updateUIView(_ uiView: InstallerView, context: Context) {
-        context.coordinator.host?.syncFrameToScene()
+        context.coordinator.host?.scheduleFrameSync()
     }
 
     static func dismantleUIView(_ uiView: InstallerView, coordinator: Coordinator) {
